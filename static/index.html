@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DocExtract QC — PDFs to clean Excel, with QC flags</title>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111a2e; --panel2:#16223c; --line:#243355;
+    --text:#e8eefc; --muted:#93a4c7; --accent:#4f8cff; --accent2:#2dd4bf;
+    --warn:#fbbf24; --bad:#f87171; --good:#34d399; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:radial-gradient(1000px 500px at 80% -10%,#1d3468 0,transparent 60%),var(--bg);
+    color:var(--text);min-height:100vh}
+  .wrap{max-width:1060px;margin:0 auto;padding:36px 20px 64px}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+  .logo{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));font-weight:800;color:#06121f;font-size:20px}
+  h1{font-size:28px;margin:0;letter-spacing:-.02em}
+  .tag{color:var(--muted);margin:4px 0 26px;font-size:15px;max-width:720px;line-height:1.55}
+  .tag b{color:var(--text)}
+  .grid{display:grid;grid-template-columns:1.15fr .85fr;gap:18px}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+  .card h2{font-size:15px;margin:0 0 14px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  #drop{border:2px dashed var(--line);border-radius:var(--radius);padding:34px 18px;text-align:center;
+    cursor:pointer;transition:.15s;background:var(--panel2)}
+  #drop:hover,#drop.over{border-color:var(--accent);background:#1a2a4d}
+  #drop .big{font-size:17px;font-weight:600}
+  #drop .small{color:var(--muted);font-size:13px;margin-top:6px}
+  #filelist{margin-top:14px;display:none}
+  #filelist .row{display:flex;justify-content:space-between;padding:7px 10px;border:1px solid var(--line);
+    border-radius:9px;margin-bottom:6px;font-size:13px;background:var(--panel2)}
+  #filelist .row span:last-child{color:var(--muted)}
+  .field-row{display:grid;grid-template-columns:1fr 1.2fr 34px;gap:8px;margin-bottom:8px}
+  input[type=text]{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:9px;padding:9px 11px;font-size:13.5px;outline:none}
+  input[type=text]:focus{border-color:var(--accent)}
+  input::placeholder{color:#5f719c}
+  .icon-btn{background:var(--panel2);border:1px solid var(--line);color:var(--muted);border-radius:9px;
+    cursor:pointer;font-size:15px}
+  .icon-btn:hover{color:var(--bad);border-color:var(--bad)}
+  .hint{color:var(--muted);font-size:12.5px;line-height:1.55;margin-top:10px}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  button.primary,button.ghost{border-radius:11px;padding:12px 18px;font-size:14.5px;font-weight:600;cursor:pointer;border:1px solid transparent}
+  button.primary{background:linear-gradient(135deg,var(--accent),#3b6fe0);color:#fff}
+  button.primary:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:transparent;border-color:var(--line);color:var(--text)}
+  button.ghost:hover{border-color:var(--accent)}
+  #results{margin-top:18px;display:none}
+  .stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 18px;min-width:120px}
+  .stat .n{font-size:24px;font-weight:800}
+  .stat .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.07em}
+  .stat.good .n{color:var(--good)} .stat.warn .n{color:var(--warn)}
+  .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+  table{border-collapse:collapse;width:100%;font-size:13.5px}
+  th{background:#1a2a4d;text-align:left;padding:10px 12px;font-weight:600;white-space:nowrap}
+  td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top}
+  tr.flagged td{background:rgba(248,113,113,.08)}
+  .flag{display:inline-block;background:rgba(251,191,36,.14);color:var(--warn);border:1px solid rgba(251,191,36,.4);
+    border-radius:999px;padding:2px 9px;font-size:11.5px;margin:1px 2px 1px 0}
+  .ok{color:var(--good);font-weight:600}
+  .empty{color:var(--muted)}
+  #error{display:none;margin-top:14px;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.45);
+    color:#fecaca;border-radius:11px;padding:12px 14px;font-size:14px}
+  footer{color:var(--muted);font-size:12.5px;margin-top:34px;line-height:1.6}
+  code{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">DQ</div>
+    <h1>DocExtract QC</h1>
+  </header>
+  <p class="tag">Drop in a batch of text-based PDFs and get a clean Excel sheet back.
+    Missing fields, duplicate policy numbers and scanned/unreadable files are
+    <b>flagged for review — never guessed</b>. Preview a sample first, approve the
+    format, then extract everything.</p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>1 · Upload PDFs</h2>
+      <div id="drop">
+        <div class="big">Drag &amp; drop PDFs here</div>
+        <div class="small">or click to browse — multiple files supported</div>
+      </div>
+      <input type="file" id="picker" accept="application/pdf,.pdf" multiple hidden />
+      <div id="filelist"></div>
+      <div class="actions">
+        <button class="ghost" id="previewBtn" disabled>Preview first 5</button>
+        <button class="primary" id="extractBtn" disabled>Extract all + Download Excel</button>
+      </div>
+      <div id="error"></div>
+    </section>
+
+    <section class="card">
+      <h2>2 · Fields to extract</h2>
+      <div id="fields"></div>
+      <button class="ghost" id="addField" style="padding:8px 14px;font-size:13px">+ Add field</button>
+      <p class="hint">Each field is matched as <code>Field Name: value</code> in the PDF text.
+        The optional regex (one capture group) is tried first — e.g.
+        <code>POL-\d{4}-\d+</code> for policy numbers. Fields with “date” in the name
+        are normalised to <code>YYYY-MM-DD</code>.</p>
+    </section>
+  </div>
+
+  <section class="card" id="results">
+    <h2>Results</h2>
+    <div class="stats">
+      <div class="stat"><div class="n" id="stTotal">0</div><div class="l">Processed</div></div>
+      <div class="stat good"><div class="n" id="stClean">0</div><div class="l">Clean</div></div>
+      <div class="stat warn"><div class="n" id="stFlagged">0</div><div class="l">Flagged for review</div></div>
+    </div>
+    <div class="tablewrap"><table id="table"></table></div>
+    <div class="actions">
+      <button class="primary" id="downloadBtn">Download Excel (.xlsx)</button>
+      <span class="hint" style="align-self:center">Workbook has two sheets:
+        <b>Extracted</b> (all rows) and <b>Review</b> (flagged rows with reasons).</span>
+    </div>
+  </section>
+
+  <footer>
+    Built with FastAPI + PyMuPDF + openpyxl. API: <code>POST /api/extract</code> ·
+    <code>GET /api/download/{job_id}</code> · <code>GET /api/health</code> ·
+    interactive docs at <code>/docs</code>.
+  </footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let files = [];
+let lastDownloadUrl = null;
+let lastXlsx = null;
+
+const DEFAULT_FIELDS = [
+  {name: "Title", pattern: ""},
+  {name: "Policy Number", pattern: "POL-\\d{4}-\\d+"},
+  {name: "Effective Date", pattern: ""},
+];
+
+function renderFields(list){
+  $("fields").innerHTML = "";
+  list.forEach(f => addFieldRow(f.name, f.pattern));
+}
+function addFieldRow(name = "", pattern = ""){
+  const row = document.createElement("div");
+  row.className = "field-row";
+  row.innerHTML = `
+    <input type="text" class="f-name" placeholder="Field name" value="${name.replace(/"/g,'&quot;')}">
+    <input type="text" class="f-pattern" placeholder="Optional regex" value="${pattern.replace(/"/g,'&quot;')}">
+    <button class="icon-btn" title="Remove field">×</button>`;
+  row.querySelector(".icon-btn").onclick = () => row.remove();
+  $("fields").appendChild(row);
+}
+$("addField").onclick = () => addFieldRow();
+renderFields(DEFAULT_FIELDS);
+
+function setFiles(newFiles){
+  files = [...newFiles].filter(f => f.name.toLowerCase().endsWith(".pdf"));
+  const list = $("filelist");
+  list.style.display = files.length ? "block" : "none";
+  list.innerHTML = files.map(f =>
+    `<div class="row"><span>${f.name}</span><span>${(f.size/1024).toFixed(1)} KB</span></div>`).join("");
+  $("previewBtn").disabled = $("extractBtn").disabled = !files.length;
+  hideError();
+}
+const drop = $("drop"), picker = $("picker");
+drop.onclick = () => picker.click();
+picker.onchange = () => setFiles(picker.files);
+["dragenter","dragover"].forEach(e => drop.addEventListener(e, ev => {
+  ev.preventDefault(); drop.classList.add("over");
+}));
+["dragleave","drop"].forEach(e => drop.addEventListener(e, ev => {
+  ev.preventDefault(); drop.classList.remove("over");
+}));
+drop.addEventListener("drop", ev => setFiles(ev.dataTransfer.files));
+
+function fieldConfig(){
+  return [...document.querySelectorAll(".field-row")].map(row => ({
+    name: row.querySelector(".f-name").value.trim(),
+    pattern: row.querySelector(".f-pattern").value.trim() || null,
+  })).filter(f => f.name);
+}
+function showError(msg){ const e = $("error"); e.textContent = msg; e.style.display = "block"; }
+function hideError(){ $("error").style.display = "none"; }
+
+async function run(previewN){
+  hideError();
+  const btns = [$("previewBtn"), $("extractBtn")];
+  btns.forEach(b => b.disabled = true);
+  const form = new FormData();
+  files.forEach(f => form.append("files", f));
+  form.append("fields", JSON.stringify(fieldConfig()));
+  if (previewN) form.append("preview", previewN);
+  try {
+    const res = await fetch("/api/extract", {method: "POST", body: form});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || ("Request failed: " + res.status));
+    renderResults(data);
+    lastDownloadUrl = data.download_url;
+    lastXlsx = data.xlsx_base64 ? {b64: data.xlsx_base64, name: data.xlsx_filename} : null;
+    if (!previewN) downloadExcel();
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    btns.forEach(b => b.disabled = !files.length);
+  }
+}
+function downloadExcel(){
+  if (lastXlsx) {
+    const bytes = Uint8Array.from(atob(lastXlsx.b64), c => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes],
+      {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+    const a = document.createElement("a");
+    a.href = url; a.download = lastXlsx.name || "docextract-qc-results.xlsx";
+    a.click(); URL.revokeObjectURL(url);
+  } else if (lastDownloadUrl) {
+    window.location.href = lastDownloadUrl;
+  }
+}
+$("previewBtn").onclick = () => run(5);
+$("extractBtn").onclick = () => run(null);
+$("downloadBtn").onclick = downloadExcel;
+
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function renderResults(data){
+  $("results").style.display = "block";
+  $("stTotal").textContent = data.summary.total;
+  $("stClean").textContent = data.summary.clean;
+  $("stFlagged").textContent = data.summary.flagged;
+  const head = "<tr>" + data.fields.map(f => `<th>${esc(f)}</th>`).join("") +
+    "<th>Source File</th><th>QC</th></tr>";
+  const body = data.rows.map(r => {
+    const cells = data.fields.map(f =>
+      `<td>${r.values[f] ? esc(r.values[f]) : '<span class="empty">—</span>'}</td>`).join("");
+    const qc = r.clean ? '<span class="ok">Clean</span>'
+      : r.flags.map(f => `<span class="flag">${esc(f)}</span>`).join("");
+    return `<tr class="${r.clean ? "" : "flagged"}">${cells}<td>${esc(r.source_file)}</td><td>${qc}</td></tr>`;
+  }).join("");
+  $("table").innerHTML = head + body;
+  $("results").scrollIntoView({behavior: "smooth", block: "start"});
+}
+</script>
+</body>
+</html>
